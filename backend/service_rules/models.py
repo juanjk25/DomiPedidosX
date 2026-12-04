@@ -72,6 +72,12 @@ class ZonaCobertura(models.Model):
             MaxValueValidator(200),
         ],
     )
+    valor_minimo_pedido = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
     activa = models.BooleanField(default=True)
 
     class Meta:
@@ -93,6 +99,10 @@ class ZonaCobertura(models.Model):
             models.CheckConstraint(
                 condition=models.Q(radio_km__gt=0, radio_km__lte=200),
                 name="zona_radio_valido",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(valor_minimo_pedido__gte=0),
+                name="zona_valor_minimo_valido",
             ),
         ]
 
