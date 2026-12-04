@@ -8,19 +8,21 @@ def ensure_contact_fields(apps, schema_editor):
     # anterior pueden tener solo parte de ellos en la tabla física.
     cliente = apps.get_model("orders", "Cliente")
     connection = schema_editor.connection
+
     with connection.cursor() as cursor:
         existing = {
-            column.name for column in connection.introspection.get_table_description(
+            column.name
+            for column in connection.introspection.get_table_description(
                 cursor, cliente._meta.db_table
             )
         }
+
     for name in ("extension_telefonica", "referencia_direccion"):
         if name not in existing:
             schema_editor.add_field(cliente, cliente._meta.get_field(name))
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("orders", "0001_initial"),
     ]

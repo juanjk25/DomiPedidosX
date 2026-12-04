@@ -14,6 +14,7 @@ from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
+
 from order_entry.serializers import PedidoClienteEntradaSerializer, PedidoDetalleSerializer
 from order_entry.views import pedidos_con_detalles
 from .order_state_machine import registrar_cambio_bajo_bloqueo
@@ -541,6 +542,7 @@ class CartItemDetailView(APIView):
 
         carrito = Carrito.objects.prefetch_related("items__producto").get(pk=carrito.pk)
         return Response(CarritoSerializer(carrito).data, status=status.HTTP_200_OK)
+
 
 class OrderStatusView(APIView):
     permission_classes = [permissions.IsAuthenticated]

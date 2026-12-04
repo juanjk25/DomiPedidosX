@@ -40,8 +40,52 @@ class OrderStateTransitionError(OrderStateError):
 
 
 def allowed_next_states(estado_actual):
-    """Devuelve la lista de estados siguientes permitidos desde el estado actual."""
+    """Devuelve los estados siguientes permitidos."""
     return list(ALLOWED_TRANSITIONS.get(estado_actual, {}).keys())
+
+
+def _procesar_cambio_confirmado(
+    pedido_id,
+    sede_id,
+    estado_anterior,
+    estado_nuevo,
+    usuario,
+    rol,
+    timestamp,
+    historial,
+):
+    """Actualiza ETA, gestiona el rastreo y publica el evento tras confirmar la transacción."""
+    pedido = Pedido.objects.select_related("sede").get(pk=pedido_id)
+    token_rastreo = None
+
+    if estado_nuevo == Pedido.Estado.EN_CAMINO:
+        from service_rules.tracking import crear_sesion_rastreo
+
+        token_rastreo = crear_sesion_rastreo(pedido)
+
+    elif estado_nuevo in {
+        Pedido.Estado.ENTREGADO,
+        Pedido.Estado.CANCELADO,
+    }:
+        from service_rules.tracking import cerrar_sesion_rastreo
+
+        cerrar_sesion_rastreo(pedido)
+
+    from service_rules.eta import recalcular_etas_sede
+
+    recalcular_etas_sede(sede_id)
+
+    pedido_estado_cambiado.send(
+        sender=Pedido,
+        pedido=pedido,
+        estado_anterior=estado_anterior,
+        estado_nuevo=estado_nuevo,
+        usuario=usuario,
+        rol_usuario=rol,
+        timestamp=timestamp,
+        historial=historial,
+        token_rastreo=token_rastreo,
+    )
 
 
 def transition_order_status(pedido_id, nuevo_estado, usuario):
@@ -49,15 +93,12 @@ def transition_order_status(pedido_id, nuevo_estado, usuario):
     Valida y ejecuta la transición de estado de un pedido de forma atómica.
 
     Retorna una tupla (pedido, historial) si la transición es exitosa.
-    Lanza:
-        - Pedido.DoesNotExist si el pedido no existe.
-        - OrderStatePermissionError si el rol o la sede no están autorizados.
-        - OrderStateTransitionError si el estado o la transición no son válidos.
     """
     rol = role_of(usuario)
     if rol not in {"operator", "kitchen", "courier"}:
         raise OrderStatePermissionError(
-            "Solo el personal de cocina, operadores o repartidores pueden actualizar el estado del pedido."
+            "Solo el personal de cocina, operadores o repartidores pueden actualizar "
+            "el estado del pedido."
         )
 
     sede_usuario = branch_of(usuario)
@@ -80,7 +121,8 @@ def transition_order_status(pedido_id, nuevo_estado, usuario):
             )
 
         if rol == "courier" and (
-            pedido.repartidor is None or pedido.repartidor.usuario_id != usuario.id
+            pedido.repartidor is None
+            or pedido.repartidor.usuario_id != usuario.id
         ):
             raise OrderStatePermissionError(
                 "Debes aceptar este pedido antes de marcarlo como entregado."
@@ -98,11 +140,13 @@ def transition_order_status(pedido_id, nuevo_estado, usuario):
                 )
             else:
                 detalle = (
-                    f"El pedido en estado '{estado_anterior}' no admite más transiciones."
+                    f"El pedido en estado '{estado_anterior}' "
+                    "no admite más transiciones."
                 )
             raise OrderStateTransitionError(detalle)
 
         rol_requerido = transiciones_validas[nuevo_estado]
+
         if rol == "operator":
             registro = getattr(pedido, "registro_entrada", None)
             if not (
@@ -112,7 +156,8 @@ def transition_order_status(pedido_id, nuevo_estado, usuario):
                 and registro.modalidad == RegistroPedido.Modalidad.MOSTRADOR
             ):
                 raise OrderStatePermissionError(
-                    "El operador solo puede confirmar la recogida de pedidos de mostrador en estado En Camino."
+                    "El operador solo puede confirmar la recogida de pedidos "
+                    "de mostrador en estado En Camino."
                 )
         elif rol != rol_requerido:
             raise OrderStatePermissionError(
@@ -120,7 +165,12 @@ def transition_order_status(pedido_id, nuevo_estado, usuario):
                 f"de '{estado_anterior}' a '{nuevo_estado}'."
             )
 
-        historial = registrar_cambio_bajo_bloqueo(pedido, nuevo_estado, usuario, rol)
+        historial = registrar_cambio_bajo_bloqueo(
+            pedido,
+            nuevo_estado,
+            usuario,
+            rol,
+        )
 
     return pedido, historial
 
@@ -129,8 +179,10 @@ def registrar_cambio_bajo_bloqueo(pedido, nuevo_estado, usuario, rol):
     """El llamador ya autorizó la transición y bloqueó la fila del pedido."""
     estado_anterior = pedido.estado_pedido
     timestamp = timezone.now()
+
     pedido.estado_pedido = nuevo_estado
     pedido.save(update_fields=["estado_pedido"])
+
     historial = HistorialEstadoPedido.objects.create(
         pedido=pedido,
         estado_anterior=estado_anterior,
@@ -139,16 +191,18 @@ def registrar_cambio_bajo_bloqueo(pedido, nuevo_estado, usuario, rol):
         rol_usuario=rol,
         fecha_hora=timestamp,
     )
+
     transaction.on_commit(
-        lambda: pedido_estado_cambiado.send(
-            sender=Pedido,
-            pedido=pedido,
+        lambda: _procesar_cambio_confirmado(
+            pedido_id=pedido.pk,
+            sede_id=pedido.sede_id,
             estado_anterior=estado_anterior,
             estado_nuevo=nuevo_estado,
             usuario=usuario,
-            rol_usuario=rol,
+            rol=rol,
             timestamp=timestamp,
             historial=historial,
         )
     )
+
     return historial

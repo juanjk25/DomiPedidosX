@@ -6,7 +6,8 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.utils import timezone
+from datetime import date
+import re
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from service_rules.serializers import UbicacionSerializer
@@ -43,16 +44,24 @@ class RegisterSerializer(serializers.Serializer):
     )
     numero_documento = serializers.CharField(max_length=20)
     telefono_cliente = serializers.CharField(
-        max_length=15, required=False, allow_blank=True
+        max_length=15,
+        required=False,
+        allow_blank=True,
     )
     extension_telefonica = serializers.CharField(
-        max_length=10, required=False, allow_blank=True
+        max_length=10,
+        required=False,
+        allow_blank=True,
     )
     direccion_residencia = serializers.CharField(
-        max_length=150, required=False, allow_blank=True
+        max_length=150,
+        required=False,
+        allow_blank=True,
     )
     referencia_direccion = serializers.CharField(
-        max_length=150, required=False, allow_blank=True
+        max_length=150,
+        required=False,
+        allow_blank=True,
     )
     latitud = serializers.DecimalField(
         max_digits=9,
@@ -75,17 +84,49 @@ class RegisterSerializer(serializers.Serializer):
     def validate_nombres(self, value):
         value = value.strip()
         if not re.fullmatch(r"[^\d\W]+(?: [^\d\W]+)*", value, re.UNICODE):
-            raise serializers.ValidationError("Los nombres solo pueden contener letras.")
+            raise serializers.ValidationError(
+                "Los nombres solo pueden contener letras."
+            )
         return value
 
     def validate_apellidos(self, value):
         value = value.strip()
         if not re.fullmatch(r"[^\d\W]+(?: [^\d\W]+)*", value, re.UNICODE):
-            raise serializers.ValidationError("Los apellidos solo pueden contener letras.")
+            raise serializers.ValidationError(
+                "Los apellidos solo pueden contener letras."
+            )
         return value
 
     def validate_fecha_nacimiento(self, value):
         today = timezone.localdate()
+        if value < date(1930, 1, 1):
+            raise serializers.ValidationError(
+                "La fecha de nacimiento debe ser desde 1930."
+            )
+        if value > today:
+            raise serializers.ValidationError(
+                "La fecha de nacimiento no puede ser futura."
+            )
+        return value
+
+    def validate_nombres(self, value):
+        value = value.strip()
+        if not re.fullmatch(r"[^\d\W]+(?: [^\d\W]+)*", value, re.UNICODE):
+            raise serializers.ValidationError(
+                "Los nombres solo pueden contener letras."
+            )
+        return value
+
+    def validate_apellidos(self, value):
+        value = value.strip()
+        if not re.fullmatch(r"[^\d\W]+(?: [^\d\W]+)*", value, re.UNICODE):
+            raise serializers.ValidationError(
+                "Los apellidos solo pueden contener letras."
+            )
+        return value
+
+    def validate_fecha_nacimiento(self, value):
+        today = date.today()
         if value < date(1930, 1, 1):
             raise serializers.ValidationError(
                 "La fecha de nacimiento debe ser desde 1930."
@@ -106,7 +147,9 @@ class RegisterSerializer(serializers.Serializer):
         )
 
         if correo_en_uso:
-            raise serializers.ValidationError("Ya existe una cuenta con este correo.")
+            raise serializers.ValidationError(
+                "Ya existe una cuenta con este correo."
+            )
 
         return value
 
@@ -157,10 +200,19 @@ class RegisterSerializer(serializers.Serializer):
             tipo_documento=validated_data["tipo_documento"],
             numero_documento=validated_data["numero_documento"],
             telefono_cliente=validated_data.get("telefono_cliente", ""),
-            extension_telefonica=validated_data.get("extension_telefonica", ""),
+            extension_telefonica=validated_data.get(
+                "extension_telefonica",
+                "",
+            ),
             correo_cliente=email,
-            direccion_residencia=validated_data.get("direccion_residencia", ""),
-            referencia_direccion=validated_data.get("referencia_direccion", ""),
+            direccion_residencia=validated_data.get(
+                "direccion_residencia",
+                "",
+            ),
+            referencia_direccion=validated_data.get(
+                "referencia_direccion",
+                "",
+            ),
             latitud=validated_data.get("latitud"),
             longitud=validated_data.get("longitud"),
             fecha_nacimiento=validated_data["fecha_nacimiento"],
@@ -228,12 +280,11 @@ class SedeHorarioSerializer(serializers.ModelSerializer):
             "horario_atencion_cierre",
             getattr(self.instance, "horario_atencion_cierre", None),
         )
-        if apertura and cierre and apertura == cierre:
+        if apertura and cierre and apertura >= cierre:
             raise serializers.ValidationError(
                 {
-                    "horario_atencion_cierre": (
-                        "La hora de apertura y cierre deben ser diferentes."
-                    )
+                    "horario_atencion_cierre":
+                        "La hora de cierre debe ser posterior a la hora de apertura."
                 }
             )
         return data
@@ -254,8 +305,6 @@ class DetallePedidoSerializer(serializers.ModelSerializer):
 
 class PedidoSerializer(serializers.ModelSerializer):
     detalles = DetallePedidoSerializer(many=True, read_only=True)
-    promocion_aplicada = serializers.SerializerMethodField()
-    resumen_pago = serializers.SerializerMethodField()
 
     class Meta:
         model = Pedido
@@ -269,293 +318,165 @@ class PedidoSerializer(serializers.ModelSerializer):
             "tarifa_domicilio",
             "fecha_hora_pedido",
             "tiempo_estimado_entrega",
+            "zona_cobertura",
             "detalles",
-            "promocion_aplicada",
-            "resumen_pago",
         ]
         read_only_fields = fields
 
-    def get_promocion_aplicada(self, obj):
-        uso = getattr(obj, "uso_promocion", None)
-        if uso is None:
-            return None
-        return {
-            "codigo": uso.promocion.codigo,
-            "nombre": uso.promocion.nombre,
-            "tipo_estrategia": uso.promocion.tipo_estrategia,
-            "descuento_aplicado": f"{uso.descuento_aplicado:.2f}",
-        }
-
-    def get_resumen_pago(self, obj):
-        subtotal = sum(
-            (
-                d.subtotal_linea
-                if d.subtotal_linea is not None
-                else (d.precio_unitario_aplicado * d.cantidad)
-                for d in obj.detalles.all()
-            ),
-            Decimal("0.00"),
-        )
-        uso = getattr(obj, "uso_promocion", None)
-        descuento = uso.descuento_aplicado if uso is not None else Decimal("0.00")
-        domicilio = obj.tarifa_domicilio or Decimal("0.00")
-        total = max(Decimal("0.00"), subtotal - descuento) + domicilio
-        return {
-            "subtotal": f"{subtotal:.2f}",
-            "descuento": f"{descuento:.2f}",
-            "tarifa_domicilio": f"{domicilio:.2f}",
-            "total": f"{total:.2f}",
-        }
-
-# Serializadores para la cola de pedidos de cocina
-class PedidoCocinaItemSerializer(serializers.ModelSerializer):
-    producto_id = serializers.IntegerField(read_only=True)
-    nombre_producto = serializers.CharField(
-        source="producto.nombre_producto",
-        read_only=True,
-    )
-
-    class Meta:
-        model = DetallePedido
-        fields = ["id_linea", "producto_id", "nombre_producto", "cantidad"]
-        read_only_fields = fields
-
-
 class PedidoCocinaSerializer(serializers.ModelSerializer):
-    sede_id = serializers.IntegerField(read_only=True)
-    sede_nombre = serializers.CharField(source="sede.nombre_sede", read_only=True)
-    modalidad = serializers.CharField(
-        source="registro_entrada.modalidad",
-        read_only=True,
-        default=None,
-    )
-    detalles = PedidoCocinaItemSerializer(many=True, read_only=True)
+    """Pedido con los datos que utiliza la cola de cocina."""
+
+    detalles = DetallePedidoSerializer(many=True, read_only=True)
 
     class Meta:
         model = Pedido
         fields = [
             "id_pedido",
-            "sede_id",
-            "sede_nombre",
-            "modalidad",
+            "cliente",
+            "sede",
             "estado_pedido",
-            "fecha_hora_pedido",
+            "direccion_entrega",
             "notas_cliente",
+            "tarifa_domicilio",
+            "fecha_hora_pedido",
+            "tiempo_estimado_entrega",
+            "zona_cobertura",
             "detalles",
         ]
         read_only_fields = fields
 
-
-class PedidosCocinaColumnasSerializer(serializers.Serializer):
-    recibidos = PedidoCocinaSerializer(many=True)
-    en_preparacion = PedidoCocinaSerializer(many=True)
-    en_camino = PedidoCocinaSerializer(many=True)
-
-
 class PedidosCocinaRespuestaSerializer(serializers.Serializer):
-    pedidos_por_estado = PedidosCocinaColumnasSerializer()
+    """Pedidos agrupados por estado para mostrar en la cola de cocina."""
 
+    pedidos_por_estado = serializers.DictField(
+        child=serializers.ListField(
+            child=PedidoCocinaSerializer()
+        )
+    )
 
 class LineaPedidoEntradaSerializer(serializers.Serializer):
     producto_id = serializers.IntegerField(min_value=1)
-    cantidad = serializers.IntegerField(min_value=1, max_value=20)
+    cantidad = serializers.IntegerField(min_value=1)
 
 
-class PedidoCreateSerializer(UbicacionSerializer):
+class PedidoCreateSerializer(serializers.Serializer):
     sede = serializers.PrimaryKeyRelatedField(queryset=Sede.objects.all())
     direccion_entrega = serializers.CharField(max_length=150)
     notas_cliente = serializers.CharField(
-        max_length=500, required=False, allow_blank=True
+        max_length=500,
+        required=False,
+        allow_blank=True,
+    )
+    latitud_entrega = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        min_value=-90,
+        max_value=90,
+        required=False,
+        allow_null=True,
+    )
+    longitud_entrega = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        min_value=-180,
+        max_value=180,
+        required=False,
+        allow_null=True,
     )
     codigo_promocion = serializers.CharField(
-        max_length=40, required=False, allow_blank=True, default=""
+        max_length=40,
+        required=False,
+        allow_blank=True,
+        default="",
     )
     items = LineaPedidoEntradaSerializer(many=True, allow_empty=False)
 
-    def cliente_del_pedido(self, validated_data):
+    def validate_items(self, items):
+        normalized = []
+
+        for item in items:
+            try:
+                producto_id = int(item.get("producto_id"))
+                cantidad = int(item.get("cantidad"))
+            except (TypeError, ValueError):
+                raise serializers.ValidationError(
+                    "Cada item requiere producto_id y cantidad válidos."
+                )
+
+            if cantidad < 1 or cantidad > 20:
+                raise serializers.ValidationError(
+                    "La cantidad debe estar entre 1 y 20."
+                )
+
+            normalized.append(
+                {
+                    "producto_id": producto_id,
+                    "cantidad": cantidad,
+                }
+            )
+
+        return normalized
+
+    @transaction.atomic
+    def create(self, validated_data):
+        items_data = validated_data.pop("items")
+        request = self.context["request"]
+
         try:
-            return Cliente.objects.get(credencial__usuario=self.context["request"].user)
+            cliente = Cliente.objects.get(
+                credencial__usuario=request.user
+            )
         except Cliente.DoesNotExist:
             raise serializers.ValidationError(
                 {"detail": "Esta cuenta no tiene perfil de cliente."}
             )
 
-    def validate_sede(self, sede):
-        if not sede.esta_en_horario():
-            raise serializers.ValidationError(
-                "La sede está fuera de su horario de atención y no acepta pedidos."
-            )
-        return sede
-
-    @transaction.atomic
-    def create(self, validated_data):
-        from .capacity_service import validar_capacidad_o_bloquear
         from .catalog_views import in_branch, public_products
-        from .coverage_service import validar_cobertura_direccion
-        from .promotions_service import (
-            registrar_uso_promocion,
-            validar_promocion_para_pedido,
-        )
-        from service_rules.availability import validar_disponibilidad
-
-        sede = Sede.objects.select_for_update().get(pk=validated_data["sede"].pk)
-        if not sede.esta_en_horario():
-            raise serializers.ValidationError(
-                {"sede": "La sede está fuera de su horario de atención y no acepta pedidos."}
-            )
-        # HU-E3: Bloquea nuevos pedidos si la sede alcanzó el tope de capacidad y sugiere alternativas.
-        validar_capacidad_o_bloquear(sede)
-
-        validated_data["sede"] = sede
-        from service_rules.availability import validar_disponibilidad
-        validar_disponibilidad(sede, validated_data)
-        items_data = validated_data.pop("items")
-        codigo_promocion = (validated_data.pop("codigo_promocion", "") or "").strip()
-        cliente = self.cliente_del_pedido(validated_data)
-
-        # HU-E6: Validar que la dirección georreferenciada esté dentro de la zona de cobertura.
-        modalidad = (
-            validated_data.get("modalidad")
-            or (
-                self.initial_data.get("modalidad")
-                if isinstance(self.initial_data, dict)
-                else None
-            )
-            or ""
-        ).lower()
-        es_mostrador = modalidad == "mostrador"
-
-        if es_mostrador:
-            latitud_entrega = None
-            longitud_entrega = None
-            cobertura = {
-                "zona": None,
-                "tarifa_domicilio": Decimal("0.00"),
-                "tiempo_estimado_minutos": None,
-            }
-        else:
-            latitud_entrega = validated_data.get("latitud_entrega")
-            longitud_entrega = validated_data.get("longitud_entrega")
-
-            if latitud_entrega is None and getattr(cliente, "latitud", None) is not None:
-                latitud_entrega = cliente.latitud
-            if longitud_entrega is None and getattr(cliente, "longitud", None) is not None:
-                longitud_entrega = cliente.longitud
-
-            cobertura = validar_cobertura_direccion(
-                sede=sede,
-                latitud=latitud_entrega,
-                longitud=longitud_entrega,
-            )
-            if not cobertura["en_cobertura"]:
-                raise serializers.ValidationError(
-                    {
-                        "detail": cobertura["mensaje"],
-                        "codigo": "FUERA_DE_COBERTURA",
-                        "distancia_km": cobertura["distancia_km"],
-                    }
-                )
 
         product_ids = [item["producto_id"] for item in items_data]
+
         if len(product_ids) != len(set(product_ids)):
             raise serializers.ValidationError(
-                {"items": "Agrupa las cantidades de cada producto en una sola línea."}
-            )
-        # Bloquea las filas mientras se confirma el pedido para validar la publicación.
-        available = in_branch(public_products(), validated_data["sede"].pk).filter(
-            pk__in=product_ids
-        )
-        products = {
-            p.pk: p
-            for p in Producto.objects.select_for_update()
-            .filter(pk__in=product_ids)
-            .order_by("pk")
-        }
-        if len(products) != len(product_ids) or available.count() != len(product_ids):
-            raise serializers.ValidationError(
                 {
-                    "items": (
-                        "Un producto ya no está disponible en esta sede. "
-                        "Actualiza el menú."
-                    )
+                    "items":
+                        "Agrupa las cantidades de cada producto en una sola línea."
                 }
             )
 
-        # HU-B14: Validar y descontar inventario por sede de forma atómica.
-        inventarios = {
-            inv.producto_id: inv
-            for inv in Inventario.objects.select_for_update()
-            .filter(sede=validated_data["sede"], producto_id__in=product_ids)
-            .order_by("pk")
+        # Bloquea las filas mientras se confirma el pedido para validar la publicación.
+        available = in_branch(
+            public_products(),
+            validated_data["sede"].pk,
+        ).filter(pk__in=product_ids)
+        available_ids = list(available.values_list("pk", flat=True))
+        products = {
+            producto.pk: producto
+            for producto in Producto.objects.select_for_update().filter(
+                pk__in=available_ids
+            )
         }
-        subtotal_pedido = Decimal("0.00")
-        for item in items_data:
-            producto = products[item["producto_id"]]
-            subtotal_pedido += producto.precio_venta * item["cantidad"]
-            inv = inventarios.get(producto.pk)
-            if inv is not None:
-                if not inv.activo or inv.cantidad_disponible <= 0:
-                    raise serializers.ValidationError(
-                        {
-                            "items": (
-                                f"El producto '{producto.nombre_producto}' "
-                                "está agotado en esta sede."
-                            )
-                        }
-                    )
-                if inv.cantidad_disponible < item["cantidad"]:
-                    raise serializers.ValidationError(
-                        {
-                            "items": (
-                                f"Stock insuficiente para '{producto.nombre_producto}' "
-                                f"(disponibles: {inv.cantidad_disponible})."
-                            )
-                        }
-                    )
 
-        # HU-B16 / HU-E10: Validar vigencia, productos de combo y cupo diario bajo bloqueo.
-        promocion_aplicada = None
-        descuento_promocion = Decimal("0.00")
-        if codigo_promocion:
-            promocion_aplicada, descuento_promocion, _ = validar_promocion_para_pedido(
-                codigo=codigo_promocion,
-                sede=sede,
-                subtotal=subtotal_pedido,
-                lock=True,
-                items=items_data,
-                productos_map=products,
+        if (
+            len(products) != len(product_ids)
+            or any(not producto.activo for producto in products.values())
+        ):
+            raise serializers.ValidationError(
+                {
+                    "items":
+                        "Un producto ya no está disponible en esta sede. "
+                        "Actualiza el menú."
+                }
             )
 
         pedido = Pedido.objects.create(
             cliente=cliente,
-            sede=validated_data["sede"],
+            sede=sede,
             direccion_entrega=validated_data["direccion_entrega"],
             notas_cliente=validated_data.get("notas_cliente", ""),
-            latitud_entrega=latitud_entrega,
-            longitud_entrega=longitud_entrega,
-            zona_cobertura=cobertura["zona"],
-            tarifa_domicilio=cobertura["tarifa_domicilio"] or Decimal("0.00"),
-            tiempo_estimado_minutos=cobertura["tiempo_estimado_minutos"],
         )
-        if validated_data.get("latitud_entrega") is not None and validated_data.get("longitud_entrega") is not None:
-            from service_rules.models import UbicacionEntrega
-            UbicacionEntrega.objects.create(pedido=pedido, latitud=validated_data["latitud_entrega"],
-                                           longitud=validated_data["longitud_entrega"])
-
-        if latitud_entrega is not None and longitud_entrega is not None:
-            from service_rules.models import UbicacionEntrega
-
-            UbicacionEntrega.objects.create(
-                pedido=pedido,
-                latitud=latitud_entrega,
-                longitud=longitud_entrega,
-            )
 
         for item in items_data:
             producto = products[item["producto_id"]]
-            subtotal_linea = (producto.precio_venta * item["cantidad"]).quantize(
-                Decimal("0.01")
-            )
             DetallePedido.objects.create(
                 pedido=pedido,
                 producto=producto,
@@ -576,7 +497,12 @@ class PedidoCreateSerializer(UbicacionSerializer):
                 descuento=descuento_promocion,
             )
 
+        # Calcula el ETA y revisa la capacidad después de crear el pedido.
+        recalcular_etas_sede(sede.pk)
+        notificar_capacidad_sede(sede, pedido)
+
         return pedido
+
 
 class PasswordResetRequestSerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=100)
@@ -585,22 +511,30 @@ class PasswordResetRequestSerializer(serializers.Serializer):
 class PasswordResetConfirmSerializer(serializers.Serializer):
     uid = serializers.CharField()
     token = serializers.CharField()
-    new_password = serializers.CharField(write_only=True, min_length=8)
+    new_password = serializers.CharField(
+        write_only=True,
+        min_length=8,
+    )
 
 
 class TeamMemberStatusSerializer(serializers.Serializer):
     is_active = serializers.BooleanField()
     motivo = serializers.CharField(
-        max_length=255, required=False, allow_blank=True, default=""
+        max_length=255,
+        required=False,
+        allow_blank=True,
+        default="",
     )
 
 
 class AuditoriaPersonalSerializer(serializers.ModelSerializer):
     administrador_username = serializers.CharField(
-        source="administrador.username", read_only=True
+        source="administrador.username",
+        read_only=True,
     )
     usuario_afectado_username = serializers.CharField(
-        source="usuario_afectado.username", read_only=True
+        source="usuario_afectado.username",
+        read_only=True,
     )
 
     class Meta:
@@ -619,18 +553,236 @@ class AuditoriaPersonalSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class PasswordChangeSerializer(serializers.Serializer):
+    current_password = serializers.CharField(write_only=True)
+    new_password = serializers.CharField(write_only=True, min_length=8)
+    confirm_password = serializers.CharField(write_only=True, min_length=8)
+
+    def validate(self, attrs):
+        user = self.context["request"].user
+        if not user.check_password(attrs["current_password"]):
+            raise serializers.ValidationError(
+                {"current_password": "La contraseña actual no es correcta."}
+            )
+        if attrs["new_password"] != attrs["confirm_password"]:
+            raise serializers.ValidationError(
+                {"confirm_password": "Las contraseñas nuevas no coinciden."}
+            )
+        try:
+            validate_password(attrs["new_password"], user=user)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(
+                {"new_password": error.messages}
+            )
+        return attrs
+
+
+class CustomerProfileUpdateSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=100)
+    nombres = serializers.CharField(max_length=50)
+    apellidos = serializers.CharField(max_length=50)
+    tipo_documento = serializers.ChoiceField(
+        choices=[("CC", "CC"), ("CE", "CE"), ("NIT", "NIT"), ("TI", "TI")]
+    )
+    numero_documento = serializers.CharField(max_length=20)
+    telefono_cliente = serializers.CharField(
+        max_length=15,
+        required=False,
+        allow_blank=True,
+    )
+    extension_telefonica = serializers.CharField(
+        max_length=10,
+        required=False,
+        allow_blank=True,
+    )
+    direccion_residencia = serializers.CharField(
+        max_length=150,
+        required=False,
+        allow_blank=True,
+    )
+    referencia_direccion = serializers.CharField(
+        max_length=150,
+        required=False,
+        allow_blank=True,
+    )
+    latitud = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        min_value=-90,
+        max_value=90,
+        required=False,
+        allow_null=True,
+    )
+    longitud = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        min_value=-180,
+        max_value=180,
+        required=False,
+        allow_null=True,
+    )
+    fecha_nacimiento = serializers.DateField()
+
+    def validate_nombres(self, value):
+        value = value.strip()
+        if not re.fullmatch(r"[^\d\W]+(?: [^\d\W]+)*", value, re.UNICODE):
+            raise serializers.ValidationError(
+                "Los nombres solo pueden contener letras."
+            )
+        return value
+
+    def validate_apellidos(self, value):
+        value = value.strip()
+        if not re.fullmatch(r"[^\d\W]+(?: [^\d\W]+)*", value, re.UNICODE):
+            raise serializers.ValidationError(
+                "Los apellidos solo pueden contener letras."
+            )
+        return value
+
+    def validate_fecha_nacimiento(self, value):
+        today = date.today()
+        if value < date(1930, 1, 1):
+            raise serializers.ValidationError(
+                "La fecha de nacimiento debe ser desde 1930."
+            )
+        if value > today:
+            raise serializers.ValidationError(
+                "La fecha de nacimiento no puede ser futura."
+            )
+        return value
+
+    def validate_email(self, value):
+        value = value.strip().lower()
+        user = self.context["request"].user
+        cliente = Cliente.objects.filter(
+            credencial__usuario=user
+        ).first()
+
+        correo_en_uso = (
+            User.objects.exclude(pk=user.pk)
+            .filter(username__iexact=value)
+            .exists()
+            or User.objects.exclude(pk=user.pk)
+            .filter(email__iexact=value)
+            .exists()
+            or Cliente.objects.exclude(
+                pk=cliente.pk if cliente else None
+            )
+            .filter(correo_cliente__iexact=value)
+            .exists()
+        )
+
+        if correo_en_uso:
+            raise serializers.ValidationError(
+                "Ya existe una cuenta con este correo."
+            )
+
+        return value
+
+    def validate(self, attrs):
+        tiene_latitud = attrs.get("latitud") is not None
+        tiene_longitud = attrs.get("longitud") is not None
+
+        if tiene_latitud != tiene_longitud:
+            raise serializers.ValidationError(
+                {"latitud": "Envía latitud y longitud juntas."}
+            )
+
+        request = self.context["request"]
+        cliente = Cliente.objects.filter(
+            credencial__usuario=request.user
+        ).first()
+
+        if cliente and (
+            attrs["tipo_documento"] != cliente.tipo_documento
+            or attrs["numero_documento"].strip()
+            != cliente.numero_documento
+        ):
+            raise serializers.ValidationError(
+                {
+                    "tipo_documento":
+                        "El tipo y número de documento no se pueden modificar."
+                }
+            )
+
+        tipo = attrs["tipo_documento"]
+        numero = attrs["numero_documento"].strip()
+        duplicado = Cliente.objects.exclude(
+            pk=cliente.pk if cliente else None
+        ).filter(
+            tipo_documento=tipo,
+            numero_documento=numero,
+        ).exists()
+
+        if duplicado:
+            raise serializers.ValidationError(
+                {"numero_documento": "Este documento ya está registrado."}
+            )
+
+        attrs["numero_documento"] = numero
+        return attrs
+
+    @transaction.atomic
+    def update(self, cliente, validated_data):
+        user = cliente.credencial.usuario
+        email = validated_data["email"]
+
+        for field in (
+            "nombres",
+            "apellidos",
+            "telefono_cliente",
+            "extension_telefonica",
+            "direccion_residencia",
+            "referencia_direccion",
+            "latitud",
+            "longitud",
+            "fecha_nacimiento",
+        ):
+            if field in validated_data:
+                setattr(cliente, field, validated_data[field])
+
+        cliente.correo_cliente = email
+        cliente.save()
+
+        user.email = email
+        user.username = email
+        user.first_name = cliente.nombres
+        user.last_name = cliente.apellidos
+        user.save(
+            update_fields=[
+                "email",
+                "username",
+                "first_name",
+                "last_name",
+            ]
+        )
+
+        return cliente
+
+
 class TeamMemberSerializer(serializers.ModelSerializer):
-    rol = serializers.CharField(source="perfil_trabajador.rol", default="sin_rol")
+    rol = serializers.CharField(
+        source="perfil_trabajador.rol",
+        default="sin_rol",
+    )
     rol_display = serializers.CharField(
-        source="perfil_trabajador.get_rol_display", default="Sin rol"
+        source="perfil_trabajador.get_rol_display",
+        default="Sin rol",
     )
     sede_id = serializers.IntegerField(
-        source="perfil_trabajador.sede.id_sede", default=None, allow_null=True
+        source="perfil_trabajador.sede.id_sede",
+        default=None,
+        allow_null=True,
     )
     sede_nombre = serializers.CharField(
-        source="perfil_trabajador.sede.nombre_sede", default=None, allow_null=True
+        source="perfil_trabajador.sede.nombre_sede",
+        default=None,
+        allow_null=True,
     )
-    telefono = serializers.CharField(source="perfil_trabajador.telefono", default="")
+    telefono = serializers.CharField(
+        source="perfil_trabajador.telefono",
+        default="",
+    )
 
     class Meta:
         model = User
@@ -657,7 +809,11 @@ class TeamMemberCreateSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True, min_length=8)
     rol = serializers.ChoiceField(choices=PerfilTrabajador.Rol.choices)
     sede_id = serializers.IntegerField(required=False, allow_null=True)
-    telefono = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    telefono = serializers.CharField(
+        max_length=20,
+        required=False,
+        allow_blank=True,
+    )
 
     def validate_email(self, value):
         value = value.strip().lower()
@@ -665,7 +821,7 @@ class TeamMemberCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 "Ya existe una cuenta registrada con este correo electrónico."
             )
-        return value
+        return value.lower()
 
     def validate_username(self, value):
         if User.objects.filter(username__iexact=value).exists():
@@ -675,8 +831,12 @@ class TeamMemberCreateSerializer(serializers.Serializer):
         return value
 
     def validate_sede_id(self, value):
-        if value is not None and not Sede.objects.filter(id_sede=value).exists():
-            raise serializers.ValidationError("La sede especificada no existe.")
+        if value is not None and not Sede.objects.filter(
+            id_sede=value
+        ).exists():
+            raise serializers.ValidationError(
+                "La sede especificada no existe."
+            )
         return value
 
     def create(self, validated_data):
@@ -684,38 +844,62 @@ class TeamMemberCreateSerializer(serializers.Serializer):
         sede_id = validated_data.pop("sede_id", None)
         telefono = validated_data.pop("telefono", "")
         password = validated_data.pop("password")
+
         with transaction.atomic():
-            user = User.objects.create_user(
-                password=password,
+            user = User.objects.create(
+                **validated_data,
                 is_staff=True,
                 is_active=True,
-                **validated_data,
             )
+            user.set_password(password)
+            user.save(update_fields=["password"])
             PerfilTrabajador.objects.create(
-                usuario=user, rol=rol, sede_id=sede_id, telefono=telefono
+                usuario=user,
+                rol=rol,
+                sede_id=sede_id,
+                telefono=telefono,
             )
+
         return user
 
 
 class PasswordChangeSerializer(serializers.Serializer):
     current_password = serializers.CharField(write_only=True)
-    new_password = serializers.CharField(write_only=True, min_length=8)
-    confirm_password = serializers.CharField(write_only=True, min_length=8)
+    new_password = serializers.CharField(
+        write_only=True,
+        min_length=8,
+    )
+    confirm_password = serializers.CharField(
+        write_only=True,
+        min_length=8,
+    )
 
     def validate(self, attrs):
         user = self.context["request"].user
+
         if not user.check_password(attrs["current_password"]):
             raise serializers.ValidationError(
-                {"current_password": "La contraseña actual no es correcta."}
+                {
+                    "current_password":
+                        "La contraseña actual no es correcta."
+                }
             )
+
         if attrs["new_password"] != attrs["confirm_password"]:
             raise serializers.ValidationError(
-                {"confirm_password": "Las contraseñas nuevas no coinciden."}
+                {
+                    "confirm_password":
+                        "Las contraseñas nuevas no coinciden."
+                }
             )
+
         try:
             validate_password(attrs["new_password"], user=user)
         except DjangoValidationError as error:
-            raise serializers.ValidationError({"new_password": error.messages})
+            raise serializers.ValidationError(
+                {"new_password": error.messages}
+            )
+
         return attrs
 
 
@@ -728,16 +912,24 @@ class CustomerProfileUpdateSerializer(serializers.Serializer):
     )
     numero_documento = serializers.CharField(max_length=20)
     telefono_cliente = serializers.CharField(
-        max_length=15, required=False, allow_blank=True
+        max_length=15,
+        required=False,
+        allow_blank=True,
     )
     extension_telefonica = serializers.CharField(
-        max_length=10, required=False, allow_blank=True
+        max_length=10,
+        required=False,
+        allow_blank=True,
     )
     direccion_residencia = serializers.CharField(
-        max_length=150, required=False, allow_blank=True
+        max_length=150,
+        required=False,
+        allow_blank=True,
     )
     referencia_direccion = serializers.CharField(
-        max_length=150, required=False, allow_blank=True
+        max_length=150,
+        required=False,
+        allow_blank=True,
     )
     latitud = serializers.DecimalField(
         max_digits=9,
@@ -760,13 +952,17 @@ class CustomerProfileUpdateSerializer(serializers.Serializer):
     def validate_nombres(self, value):
         value = value.strip()
         if not re.fullmatch(r"[^\d\W]+(?: [^\d\W]+)*", value, re.UNICODE):
-            raise serializers.ValidationError("Los nombres solo pueden contener letras.")
+            raise serializers.ValidationError(
+                "Los nombres solo pueden contener letras."
+            )
         return value
 
     def validate_apellidos(self, value):
         value = value.strip()
         if not re.fullmatch(r"[^\d\W]+(?: [^\d\W]+)*", value, re.UNICODE):
-            raise serializers.ValidationError("Los apellidos solo pueden contener letras.")
+            raise serializers.ValidationError(
+                "Los apellidos solo pueden contener letras."
+            )
         return value
 
     def validate_fecha_nacimiento(self, value):
@@ -784,51 +980,73 @@ class CustomerProfileUpdateSerializer(serializers.Serializer):
     def validate_email(self, value):
         value = value.strip().lower()
         user = self.context["request"].user
-        cliente = Cliente.objects.filter(credencial__usuario=user).first()
+        cliente = Cliente.objects.filter(
+            credencial__usuario=user
+        ).first()
 
-        clientes_qs = Cliente.objects.filter(correo_cliente__iexact=value)
+        clientes_qs = Cliente.objects.filter(
+            correo_cliente__iexact=value
+        )
         if cliente is not None:
             clientes_qs = clientes_qs.exclude(pk=cliente.pk)
 
         correo_en_uso = (
-            User.objects.exclude(pk=user.pk).filter(username__iexact=value).exists()
-            or User.objects.exclude(pk=user.pk).filter(email__iexact=value).exists()
-            or clientes_qs.exists()
+            User.objects.exclude(pk=user.pk)
+            .filter(username__iexact=value)
+            .exists()
+            or User.objects.exclude(pk=user.pk)
+            .filter(email__iexact=value)
+            .exists()
+            or Cliente.objects.exclude(
+                pk=cliente.pk if cliente else None
+            )
+            .filter(correo_cliente__iexact=value)
+            .exists()
         )
+
         if correo_en_uso:
-            raise serializers.ValidationError("Ya existe una cuenta con este correo.")
+            raise serializers.ValidationError(
+                "Ya existe una cuenta con este correo."
+            )
+
         return value
 
     def validate(self, attrs):
         tiene_latitud = attrs.get("latitud") is not None
         tiene_longitud = attrs.get("longitud") is not None
+
         if tiene_latitud != tiene_longitud:
             raise serializers.ValidationError(
                 {"latitud": "Envía latitud y longitud juntas."}
             )
 
         request = self.context["request"]
-        cliente = Cliente.objects.filter(credencial__usuario=request.user).first()
-        numero = attrs["numero_documento"].strip()
+        cliente = Cliente.objects.filter(
+            credencial__usuario=request.user
+        ).first()
+
         if cliente and (
             attrs["tipo_documento"] != cliente.tipo_documento
-            or numero != cliente.numero_documento
+            or attrs["numero_documento"].strip()
+            != cliente.numero_documento
         ):
             raise serializers.ValidationError(
                 {
-                    "tipo_documento": (
+                    "tipo_documento":
                         "El tipo y número de documento no se pueden modificar."
-                    )
                 }
             )
 
-        duplicado_qs = Cliente.objects.filter(
-            tipo_documento=attrs["tipo_documento"],
+        tipo = attrs["tipo_documento"]
+        numero = attrs["numero_documento"].strip()
+        duplicado = Cliente.objects.exclude(
+            pk=cliente.pk if cliente else None
+        ).filter(
+            tipo_documento=tipo,
             numero_documento=numero,
-        )
-        if cliente is not None:
-            duplicado_qs = duplicado_qs.exclude(pk=cliente.pk)
-        if duplicado_qs.exists():
+        ).exists()
+
+        if duplicado:
             raise serializers.ValidationError(
                 {"numero_documento": "Este documento ya está registrado."}
             )
@@ -854,6 +1072,7 @@ class CustomerProfileUpdateSerializer(serializers.Serializer):
         ):
             if field in validated_data:
                 setattr(cliente, field, validated_data[field])
+
         cliente.correo_cliente = email
         cliente.save()
 
@@ -861,7 +1080,15 @@ class CustomerProfileUpdateSerializer(serializers.Serializer):
         user.username = email
         user.first_name = cliente.nombres
         user.last_name = cliente.apellidos
-        user.save(update_fields=["email", "username", "first_name", "last_name"])
+        user.save(
+            update_fields=[
+                "email",
+                "username",
+                "first_name",
+                "last_name",
+            ]
+        )
+
         return cliente
 
 
@@ -889,9 +1116,13 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
 class ItemCarritoSerializer(serializers.ModelSerializer):
     """Línea individual del carrito de compras con subtotal calculado (HU-C2)."""
 
-    producto_id = serializers.IntegerField(source="producto.id_producto", read_only=True)
+    producto_id = serializers.IntegerField(
+        source="producto.id_producto",
+        read_only=True,
+    )
     nombre_producto = serializers.CharField(
-        source="producto.nombre_producto", read_only=True
+        source="producto.nombre_producto",
+        read_only=True,
     )
     precio_unitario = serializers.DecimalField(
         source="producto.precio_venta",
@@ -899,7 +1130,10 @@ class ItemCarritoSerializer(serializers.ModelSerializer):
         decimal_places=2,
         read_only=True,
     )
-    imagen_url = serializers.URLField(source="producto.imagen_url", read_only=True)
+    imagen_url = serializers.URLField(
+        source="producto.imagen_url",
+        read_only=True,
+    )
     subtotal_linea = serializers.SerializerMethodField()
 
     class Meta:
@@ -923,7 +1157,9 @@ class CarritoSerializer(serializers.ModelSerializer):
 
     items = ItemCarritoSerializer(many=True, read_only=True)
     sede_nombre = serializers.CharField(
-        source="sede.nombre_sede", read_only=True, default=None
+        source="sede.nombre_sede",
+        read_only=True,
+        default=None,
     )
     total_unidades = serializers.SerializerMethodField()
     subtotal = serializers.SerializerMethodField()
@@ -949,7 +1185,10 @@ class CarritoSerializer(serializers.ModelSerializer):
 
     def _subtotal_decimal(self, obj) -> Decimal:
         return sum(
-            (item.producto.precio_venta * item.cantidad for item in obj.items.all()),
+            (
+                item.producto.precio_venta * item.cantidad
+                for item in obj.items.all()
+            ),
             Decimal("0.00"),
         )
 
@@ -968,7 +1207,11 @@ class CarritoAddItemSerializer(serializers.Serializer):
 
     producto_id = serializers.IntegerField(min_value=1)
     cantidad = serializers.IntegerField(min_value=1, max_value=20, default=1)
-    sede_id = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    sede_id = serializers.IntegerField(
+        min_value=1,
+        required=False,
+        allow_null=True,
+    )
 
     def validate(self, attrs):
         carrito = self.context["carrito"]
@@ -976,11 +1219,14 @@ class CarritoAddItemSerializer(serializers.Serializer):
         cantidad = attrs["cantidad"]
 
         try:
-            producto = Producto.objects.select_related("categoria", "sede").get(
-                pk=producto_id
-            )
+            producto = Producto.objects.select_related(
+                "categoria",
+                "sede",
+            ).get(pk=producto_id)
         except Producto.DoesNotExist:
-            raise serializers.ValidationError({"producto_id": "El producto no existe."})
+            raise serializers.ValidationError(
+                {"producto_id": "El producto no existe."}
+            )
 
         if not producto.activo or (
             producto.categoria_id and not producto.categoria.activo
@@ -998,21 +1244,37 @@ class CarritoAddItemSerializer(serializers.Serializer):
         try:
             sede = Sede.objects.get(pk=sede_id)
         except Sede.DoesNotExist:
-            raise serializers.ValidationError({"sede_id": "La sede indicada no existe."})
+            raise serializers.ValidationError(
+                {"sede_id": "La sede indicada no existe."}
+            )
 
         if not sede.esta_en_horario():
             raise serializers.ValidationError(
-                {"sede_id": "La sede está fuera de su horario de atención y no acepta pedidos."}
+                {
+                    "sede_id":
+                        "La sede está fuera de su horario de atención "
+                        "y no acepta pedidos."
+                }
             )
 
         from .catalog_views import in_branch, public_products
 
-        if not in_branch(public_products(), sede.pk).filter(pk=producto.pk).exists():
+        if not in_branch(
+            public_products(),
+            sede.pk,
+        ).filter(pk=producto.pk).exists():
             raise serializers.ValidationError(
-                {"producto_id": "Este producto no pertenece a la sede seleccionada."}
+                {
+                    "producto_id":
+                        "Este producto no pertenece a la sede seleccionada."
+                }
             )
 
-        if carrito.items.exists() and carrito.sede_id and carrito.sede_id != sede.pk:
+        if (
+            carrito.items.exists()
+            and carrito.sede_id
+            and carrito.sede_id != sede.pk
+        ):
             raise serializers.ValidationError(
                 {
                     "sede_id": (
@@ -1024,23 +1286,35 @@ class CarritoAddItemSerializer(serializers.Serializer):
 
         existing = carrito.items.filter(producto=producto).first()
         nueva_cantidad = (existing.cantidad if existing else 0) + cantidad
+
         if nueva_cantidad > 20:
             raise serializers.ValidationError(
-                {"cantidad": "No puedes agregar más de 20 unidades de un mismo producto."}
+                {
+                    "cantidad":
+                        "No puedes agregar más de 20 unidades "
+                        "de un mismo producto."
+                }
             )
 
-        inv = Inventario.objects.filter(producto=producto, sede=sede).first()
+        inv = Inventario.objects.filter(
+            producto=producto,
+            sede=sede,
+        ).first()
+
         if inv is not None:
             if not inv.activo or inv.cantidad_disponible <= 0:
                 raise serializers.ValidationError(
-                    {"producto_id": "Este producto está agotado en la sede seleccionada."}
+                    {
+                        "producto_id":
+                            "Este producto está agotado en la sede seleccionada."
+                    }
                 )
             if nueva_cantidad > inv.cantidad_disponible:
                 raise serializers.ValidationError(
                     {
                         "cantidad": (
-                            f"Solo hay {inv.cantidad_disponible} unidades disponibles "
-                            "en esta sede."
+                            f"Solo hay {inv.cantidad_disponible} unidades "
+                            "disponibles en esta sede."
                         )
                     }
                 )
@@ -1087,5 +1361,7 @@ class PedidoEstadoRespuestaSerializer(serializers.Serializer):
     estado_anterior = serializers.CharField()
     estado_actual = serializers.CharField()
     fecha_cambio = serializers.DateTimeField()
-    timestamps_por_etapa = serializers.DictField(child=serializers.DateTimeField())
+    timestamps_por_etapa = serializers.DictField(
+        child=serializers.DateTimeField()
+    )
     historial = HistorialEstadoPedidoSerializer(many=True)

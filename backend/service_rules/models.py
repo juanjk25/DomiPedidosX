@@ -1,24 +1,42 @@
 """Dependencias de HU-E11/E13, aisladas del catálogo y del despacho del equipo."""
+
 from decimal import Decimal
 
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.utils import timezone
 
 
 class ConfiguracionServicio(models.Model):
-    sede = models.OneToOneField("orders.Sede", on_delete=models.CASCADE, related_name="servicio")
+    sede = models.OneToOneField(
+        "orders.Sede",
+        on_delete=models.CASCADE,
+        related_name="servicio",
+    )
     validar_cobertura = models.BooleanField(default=False)
     capacidad_cocina = models.PositiveIntegerField(
-        null=True, blank=True,
-        help_text="Pedidos simultáneos en cocina (pendientes + preparando). Vacío: sin configurar; cero: sin capacidad.",
+        null=True,
+        blank=True,
+        help_text=(
+            "Pedidos simultáneos en cocina (pendientes + preparando). "
+            "Vacío: sin configurar; cero: sin capacidad."
+        ),
     )
     minutos_reparto = models.PositiveSmallIntegerField(
-        default=15, validators=[MinValueValidator(1), MaxValueValidator(240)],
-        help_text="Minutos orientativos de reparto cuando el pedido aún no tiene una ETA calculada.",
+        default=15,
+        validators=[MinValueValidator(1), MaxValueValidator(240)],
+        help_text=(
+            "Minutos orientativos de reparto cuando el pedido "
+            "aún no tiene una ETA calculada."
+        ),
     )
     max_pedidos_activos = models.PositiveIntegerField(
-        null=True, blank=True,
-        help_text="Vacío: sin límite. Cero: sede sin capacidad. Cuenta pedidos no entregados ni cancelados.",
+        null=True,
+        blank=True,
+        help_text=(
+            "Vacío: sin límite. Cero: sede sin capacidad. "
+            "Cuenta pedidos no entregados ni cancelados."
+        ),
     )
 
     class Meta:
@@ -30,21 +48,52 @@ class ConfiguracionServicio(models.Model):
 
 
 class ZonaCobertura(models.Model):
-    sede = models.ForeignKey("orders.Sede", on_delete=models.CASCADE, related_name="zonas_cobertura")
+    sede = models.ForeignKey(
+        "orders.Sede",
+        on_delete=models.CASCADE,
+        related_name="zonas_cobertura",
+    )
     nombre = models.CharField(max_length=80)
-    latitud = models.DecimalField(max_digits=9, decimal_places=6, validators=[MinValueValidator(-90), MaxValueValidator(90)])
-    longitud = models.DecimalField(max_digits=9, decimal_places=6, validators=[MinValueValidator(-180), MaxValueValidator(180)])
-    radio_km = models.DecimalField(max_digits=6, decimal_places=2, validators=[MinValueValidator(Decimal("0.01")), MaxValueValidator(200)])
+    latitud = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        validators=[MinValueValidator(-90), MaxValueValidator(90)],
+    )
+    longitud = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        validators=[MinValueValidator(-180), MaxValueValidator(180)],
+    )
+    radio_km = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        validators=[
+            MinValueValidator(Decimal("0.01")),
+            MaxValueValidator(200),
+        ],
+    )
     activa = models.BooleanField(default=True)
 
     class Meta:
         db_table = "servicio_zona_cobertura"
         ordering = ["nombre", "pk"]
         constraints = [
-            models.UniqueConstraint(fields=["sede", "nombre"], name="uq_servicio_zona_nombre"),
-            models.CheckConstraint(condition=models.Q(latitud__gte=-90, latitud__lte=90), name="zona_latitud_valida"),
-            models.CheckConstraint(condition=models.Q(longitud__gte=-180, longitud__lte=180), name="zona_longitud_valida"),
-            models.CheckConstraint(condition=models.Q(radio_km__gt=0, radio_km__lte=200), name="zona_radio_valido"),
+            models.UniqueConstraint(
+                fields=["sede", "nombre"],
+                name="uq_servicio_zona_nombre",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(latitud__gte=-90, latitud__lte=90),
+                name="zona_latitud_valida",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(longitud__gte=-180, longitud__lte=180),
+                name="zona_longitud_valida",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(radio_km__gt=0, radio_km__lte=200),
+                name="zona_radio_valido",
+            ),
         ]
 
     def __str__(self):
@@ -52,9 +101,50 @@ class ZonaCobertura(models.Model):
 
 
 class UbicacionEntrega(models.Model):
-    pedido = models.OneToOneField("orders.Pedido", primary_key=True, on_delete=models.CASCADE, related_name="ubicacion_entrega")
+    pedido = models.OneToOneField(
+        "orders.Pedido",
+        primary_key=True,
+        on_delete=models.CASCADE,
+        related_name="ubicacion_entrega",
+    )
     latitud = models.DecimalField(max_digits=9, decimal_places=6)
     longitud = models.DecimalField(max_digits=9, decimal_places=6)
 
     class Meta:
         db_table = "servicio_ubicacion_entrega"
+
+
+class SesionRastreo(models.Model):
+    """Sesión temporal que permite consultar la ubicación GPS de un pedido."""
+
+    pedido = models.OneToOneField(
+        "orders.Pedido",
+        on_delete=models.CASCADE,
+        related_name="sesion_rastreo",
+    )
+    token_hash = models.CharField(max_length=64, unique=True)
+    iniciada_en = models.DateTimeField(default=timezone.now)
+    expira_en = models.DateTimeField()
+    cerrada_en = models.DateTimeField(null=True, blank=True)
+    latitud = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-90), MaxValueValidator(90)],
+    )
+    longitud = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-180), MaxValueValidator(180)],
+    )
+    ubicacion_actualizada_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "servicio_sesion_rastreo"
+        ordering = ["-iniciada_en"]
+
+    def __str__(self):
+        return f"Rastreo del pedido #{self.pedido_id}"

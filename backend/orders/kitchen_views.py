@@ -5,11 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import DetallePedido, Pedido
-from .permissions import (
-    IsKitchenStaffOrAdmin,
-    branch_of,
-    role_of,
-)
+from .permissions import IsKitchenStaffOrAdmin, branch_of, role_of
 from .serializers import (
     PedidoCocinaSerializer,
     PedidosCocinaRespuestaSerializer,

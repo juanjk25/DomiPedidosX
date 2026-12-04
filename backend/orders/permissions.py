@@ -117,6 +117,8 @@ class IsOrderManager(BasePermission):
 
 
 class IsKitchenStaffOrAdmin(BasePermission):
+    """Permite al personal de cocina y administradores consultar la cola."""
+
     def has_permission(self, request, view):
         return role_of(request.user) in {"kitchen", "admin"}
 
@@ -124,6 +126,7 @@ class IsKitchenStaffOrAdmin(BasePermission):
 class IsAdministrator(BasePermission):
     def has_permission(self, request, view):
         return role_of(request.user) == "admin"
+
 
 class IsOrderStatusUpdater(BasePermission):
     def has_permission(self, request, view):

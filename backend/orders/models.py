@@ -77,7 +77,9 @@ class Cliente(models.Model):
 
 class CredencialCliente(models.Model):
     cliente = models.OneToOneField(
-        Cliente, on_delete=models.CASCADE, related_name="credencial"
+        Cliente,
+        on_delete=models.CASCADE,
+        related_name="credencial",
     )
     usuario = models.OneToOneField(
         settings.AUTH_USER_MODEL,
@@ -94,7 +96,10 @@ class Sede(models.Model):
     nombre_sede = models.CharField(max_length=50)
     barrio_sede = models.CharField(max_length=50)
     ciudad = models.ForeignKey(
-        Ciudad, db_column="id_ciudad", on_delete=models.PROTECT, related_name="sedes"
+        Ciudad,
+        db_column="id_ciudad",
+        on_delete=models.PROTECT,
+        related_name="sedes",
     )
     direccion = models.CharField(max_length=100, unique=True)
     activa = models.BooleanField(default=True)
@@ -126,11 +131,13 @@ class Sede(models.Model):
         apertura = self.horario_atencion_apertura
         cierre = self.horario_atencion_cierre
         dias = set(self.dias_atencion)
+
         if apertura <= cierre:
             return (
                 (dia_semana is None or dia_semana in dias)
                 and apertura <= hora_actual < cierre
             )
+
         return (
             (dia_semana is None or dia_semana in dias)
             and hora_actual >= apertura
@@ -144,7 +151,12 @@ class Categoria(models.Model):
     nombre = models.CharField(max_length=50)
     descripcion = models.CharField(max_length=500, blank=True, null=True)
     # NULL conserva categorías antiguas aún pendientes de asignación.
-    sede = models.ForeignKey(Sede, on_delete=models.PROTECT, null=True, blank=True)
+    sede = models.ForeignKey(
+        Sede,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+    )
     activo = models.BooleanField(default=True)
 
     class Meta:
@@ -152,7 +164,8 @@ class Categoria(models.Model):
         ordering = ["nombre"]
         constraints = [
             models.UniqueConstraint(
-                fields=("sede", "nombre"), name="uq_categoria_sede_nombre"
+                fields=("sede", "nombre"),
+                name="uq_categoria_sede_nombre",
             )
         ]
 
@@ -224,10 +237,17 @@ class Producto(models.Model):
         related_name="productos",
     )
     sede = models.ForeignKey(
-        Sede, on_delete=models.PROTECT, null=True, blank=True, related_name="productos"
+        Sede,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="productos",
     )
     imagen_url = models.URLField(max_length=500, blank=True)
-    tiempo_preparacion = models.PositiveSmallIntegerField(null=True, blank=True)
+    tiempo_preparacion = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+    )
 
     class Meta:
         db_table = "productos"
@@ -241,7 +261,11 @@ class Inventario(models.Model):
         on_delete=models.PROTECT,
         related_name="inventarios",
     )
-    sede = models.ForeignKey(Sede, db_column="id_sede", on_delete=models.PROTECT)
+    sede = models.ForeignKey(
+        Sede,
+        db_column="id_sede",
+        on_delete=models.PROTECT,
+    )
     cantidad_disponible = models.IntegerField(default=0)
     stock_minimo = models.IntegerField(default=10)
     stock_maximo = models.IntegerField(default=1000)
@@ -251,14 +275,17 @@ class Inventario(models.Model):
     def save(self, *args, **kwargs):
         self.actualizado_en = timezone.now()
         if kwargs.get("update_fields") is not None:
-            kwargs["update_fields"] = set(kwargs["update_fields"]) | {"actualizado_en"}
+            kwargs["update_fields"] = set(kwargs["update_fields"]) | {
+                "actualizado_en"
+            }
         return super().save(*args, **kwargs)
 
     class Meta:
         db_table = "inventario"
         constraints = [
             models.UniqueConstraint(
-                fields=("producto", "sede"), name="uq_inventario_producto_sede"
+                fields=("producto", "sede"),
+                name="uq_inventario_producto_sede",
             )
         ]
 
@@ -289,9 +316,16 @@ class Empleado(models.Model):
     salario = models.DecimalField(max_digits=12, decimal_places=2)
     fecha_contrato = models.DateField(auto_now_add=True)
     telefono_empleado = models.CharField(max_length=15, blank=True)
-    correo_empleado = models.EmailField(max_length=100, unique=True, null=True)
+    correo_empleado = models.EmailField(
+        max_length=100,
+        unique=True,
+        null=True,
+    )
     sede = models.ForeignKey(
-        Sede, db_column="id_sede", on_delete=models.PROTECT, related_name="empleados"
+        Sede,
+        db_column="id_sede",
+        on_delete=models.PROTECT,
+        related_name="empleados",
     )
 
     class Meta:
@@ -300,7 +334,9 @@ class Empleado(models.Model):
 
 class CredencialEmpleado(models.Model):
     empleado = models.OneToOneField(
-        Empleado, on_delete=models.CASCADE, related_name="credencial"
+        Empleado,
+        on_delete=models.CASCADE,
+        related_name="credencial",
     )
     usuario = models.OneToOneField(
         settings.AUTH_USER_MODEL,
@@ -322,7 +358,11 @@ class Administrador(models.Model):
     salario = models.DecimalField(max_digits=12, decimal_places=2)
     fecha_contrato = models.DateField(auto_now_add=True)
     telefono_administrador = models.CharField(max_length=15, blank=True)
-    correo_administrador = models.EmailField(max_length=100, unique=True, null=True)
+    correo_administrador = models.EmailField(
+        max_length=100,
+        unique=True,
+        null=True,
+    )
     sede = models.ForeignKey(
         Sede,
         db_column="id_sede",
@@ -369,10 +409,16 @@ class Repartidor(models.Model):
         related_name="perfil_repartidor",
     )
     latitud = models.DecimalField(
-        max_digits=9, decimal_places=6, null=True, blank=True
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
     )
     longitud = models.DecimalField(
-        max_digits=9, decimal_places=6, null=True, blank=True
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
     )
 
     class Meta:
@@ -389,10 +435,16 @@ class Pedido(models.Model):
 
     id_pedido = models.AutoField(primary_key=True)
     cliente = models.ForeignKey(
-        Cliente, db_column="id_cliente", on_delete=models.PROTECT, related_name="pedidos"
+        Cliente,
+        db_column="id_cliente",
+        on_delete=models.PROTECT,
+        related_name="pedidos",
     )
     sede = models.ForeignKey(
-        Sede, db_column="id_sede", on_delete=models.PROTECT, related_name="pedidos"
+        Sede,
+        db_column="id_sede",
+        on_delete=models.PROTECT,
+        related_name="pedidos",
     )
     repartidor = models.ForeignKey(
         Repartidor,
@@ -415,10 +467,16 @@ class Pedido(models.Model):
     tiempo_estimado_entrega = models.DateTimeField(null=True, blank=True)
 
     latitud_entrega = models.DecimalField(
-        max_digits=9, decimal_places=6, null=True, blank=True
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
     )
     longitud_entrega = models.DecimalField(
-        max_digits=9, decimal_places=6, null=True, blank=True
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
     )
     zona_cobertura = models.ForeignKey(
         "service_rules.ZonaCobertura",
@@ -428,7 +486,9 @@ class Pedido(models.Model):
         related_name="pedidos",
     )
     tarifa_domicilio = models.DecimalField(
-        max_digits=10, decimal_places=2, default=Decimal("0.00")
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("0.00"),
     )
     tiempo_estimado_minutos = models.PositiveIntegerField(null=True, blank=True)
 
@@ -439,7 +499,10 @@ class Pedido(models.Model):
             models.CheckConstraint(
                 condition=(
                     Q(calificacion_repartidor__isnull=True)
-                    | Q(calificacion_repartidor__gte=1, calificacion_repartidor__lte=5)
+                    | Q(
+                        calificacion_repartidor__gte=1,
+                        calificacion_repartidor__lte=5,
+                    )
                 ),
                 name="pedido_calificacion_repartidor_1_5",
             )
@@ -449,25 +512,37 @@ class Pedido(models.Model):
 class DetallePedido(models.Model):
     id_linea = models.AutoField(primary_key=True)
     pedido = models.ForeignKey(
-        Pedido, db_column="id_pedido", on_delete=models.CASCADE, related_name="detalles"
+        Pedido,
+        db_column="id_pedido",
+        on_delete=models.CASCADE,
+        related_name="detalles",
     )
     producto = models.ForeignKey(
-        Producto, db_column="id_producto", on_delete=models.PROTECT
+        Producto,
+        db_column="id_producto",
+        on_delete=models.PROTECT,
     )
     cantidad = models.PositiveIntegerField()
     precio_unitario_aplicado = models.DecimalField(max_digits=12, decimal_places=2)
     subtotal_linea = models.DecimalField(
-        max_digits=12, decimal_places=2, null=True, blank=True
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
     )
     iva_aplicado = models.DecimalField(
-        max_digits=12, decimal_places=2, null=True, blank=True
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
     )
 
     class Meta:
         db_table = "detalle_pedido"
         constraints = [
             models.UniqueConstraint(
-                fields=("pedido", "producto"), name="uq_detalle_pedido_producto"
+                fields=("pedido", "producto"),
+                name="uq_detalle_pedido_producto",
             )
         ]
 
@@ -476,10 +551,15 @@ class Factura(models.Model):
     id_factura = models.AutoField(primary_key=True)
     numero_factura_oficial = models.CharField(max_length=50, unique=True)
     pedido = models.OneToOneField(
-        Pedido, db_column="id_pedido", on_delete=models.PROTECT, related_name="factura"
+        Pedido,
+        db_column="id_pedido",
+        on_delete=models.PROTECT,
+        related_name="factura",
     )
     empleado = models.ForeignKey(
-        Empleado, db_column="id_empleado", on_delete=models.PROTECT
+        Empleado,
+        db_column="id_empleado",
+        on_delete=models.PROTECT,
     )
     fecha_emision = models.DateTimeField(auto_now_add=True)
     forma_pago = models.CharField(max_length=20)
@@ -488,10 +568,16 @@ class Factura(models.Model):
     total_descuento = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     valor_pagado = models.DecimalField(max_digits=12, decimal_places=2)
     total_factura = models.DecimalField(
-        max_digits=12, decimal_places=2, null=True, blank=True
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
     )
     cambio_devuelto = models.DecimalField(
-        max_digits=12, decimal_places=2, null=True, blank=True
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
     )
 
     class Meta:
@@ -527,7 +613,9 @@ class Carrito(models.Model):
     """Carrito de compras persistente por cliente y sede (HU-C2)."""
 
     cliente = models.OneToOneField(
-        Cliente, on_delete=models.CASCADE, related_name="carrito"
+        Cliente,
+        on_delete=models.CASCADE,
+        related_name="carrito",
     )
     sede = models.ForeignKey(
         Sede,
@@ -549,10 +637,14 @@ class ItemCarrito(models.Model):
     """Línea de producto dentro del carrito de compras (HU-C2)."""
 
     carrito = models.ForeignKey(
-        Carrito, on_delete=models.CASCADE, related_name="items"
+        Carrito,
+        on_delete=models.CASCADE,
+        related_name="items",
     )
     producto = models.ForeignKey(
-        Producto, on_delete=models.PROTECT, related_name="items_carrito"
+        Producto,
+        on_delete=models.PROTECT,
+        related_name="items_carrito",
     )
     cantidad = models.PositiveIntegerField(default=1)
 
@@ -560,7 +652,8 @@ class ItemCarrito(models.Model):
         db_table = "item_carrito"
         constraints = [
             models.UniqueConstraint(
-                fields=("carrito", "producto"), name="uq_carrito_producto"
+                fields=("carrito", "producto"),
+                name="uq_carrito_producto",
             )
         ]
 
@@ -609,6 +702,8 @@ class HistorialEstadoPedido(models.Model):
 
 
 class Notificacion(models.Model):
+    """Notificación dentro de la aplicación para el cliente o el personal."""
+
     usuario = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -667,8 +762,10 @@ class TopeCapacidadSede(models.Model):
     def __str__(self):
         return (
             f"{self.sede.nombre_sede} - {self.nombre_franja} "
-            f"({self.hora_inicio:%H:%M}-{self.hora_fin:%H:%M}, max {self.max_pedidos_simultaneos})"
+            f"({self.hora_inicio:%H:%M}-{self.hora_fin:%H:%M}, "
+            f"max {self.max_pedidos_simultaneos})"
         )
+
 
 class Promocion(models.Model):
     """Promociones y combos con vigencia y cupo máximo diario (HU-B16, HU-E10)."""
@@ -752,6 +849,7 @@ class PromocionProducto(models.Model):
     def __str__(self):
         return f"{self.promocion.codigo}: {self.cantidad}x {self.producto.nombre_producto}"
 
+
 class UsoPromocion(models.Model):
     """Registro de usos diarios de promociones para controlar el cupo diario (HU-E10)."""
 
@@ -774,7 +872,9 @@ class UsoPromocion(models.Model):
     )
     fecha_uso = models.DateField(default=timezone.localdate)
     descuento_aplicado = models.DecimalField(
-        max_digits=12, decimal_places=2, default=0
+        max_digits=12,
+        decimal_places=2,
+        default=0,
     )
     creado_en = models.DateTimeField(auto_now_add=True)
 
@@ -790,5 +890,3 @@ class UsoPromocion(models.Model):
 
     def __str__(self):
         return f"{self.promocion.codigo} en Pedido #{self.pedido_id} ({self.fecha_uso})"
-
-
